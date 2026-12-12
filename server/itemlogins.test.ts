@@ -519,6 +519,29 @@ test('two vaults of the same name in two 1Password accounts do not mix on the Ma
   restoreMac();
 });
 
+test('a second vault of the same account whose name gives the same slug is refused on the Mac; the same vault again is not', async () => {
+  restoreMac();
+  const before = fs.readFileSync(process.env.TASKDESK_LOGINS_TOKENS!, 'utf8');
+  await assert.rejects(mac.putToken({ name: 'Privat!', account: 'my.1password.eu', token: `ops_${'Y'.repeat(60)}`, role: 'item' }), /"Privat" is set up already and "Privat!" gets the same id/);
+  assert.equal(fs.readFileSync(process.env.TASKDESK_LOGINS_TOKENS!, 'utf8'), before, 'the list keeps the first vault');
+  // The same vault set up again (letter case aside, or by its name in 1Password now) still replaces it: one entry.
+  // A fake helper stands in for the Keychain.
+  const helper = path.join(dir, 'fake-logins-helper.sh');
+  fs.writeFileSync(helper, '#!/bin/sh\necho \'{"ok":true}\'\n', { mode: 0o755 });
+  process.env.TASKDESK_LOGINS_HELPER = helper;
+  try {
+    for (const name of ['PRIVAT', 'Privat!']) {
+      fs.writeFileSync(process.env.TASKDESK_LOGINS_TOKENS!, JSON.stringify({ vaults: [{ name: 'Privat', title: 'Privat!', account: 'my.1password.eu', role: 'item' }] }));
+      await mac.putToken({ name, account: 'my.1password.eu', token: `ops_${'Y'.repeat(60)}`, role: 'item' });
+      const { vaults } = JSON.parse(fs.readFileSync(process.env.TASKDESK_LOGINS_TOKENS!, 'utf8')) as { vaults: { name: string }[] };
+      assert.deepEqual(vaults.map((v) => v.name), [name]);
+    }
+  } finally {
+    delete process.env.TASKDESK_LOGINS_HELPER;
+    restoreMac();
+  }
+});
+
 test('the Mac\'s on-request dialog shows the slug of the box it opens next to a name that does not fit it', async () => {
   const lm = await import('./loginsmac.ts');
   const box = { v: 2, epk: 'AAAA', box: 'BBBB', kid: 'x' };

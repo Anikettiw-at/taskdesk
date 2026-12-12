@@ -28,7 +28,7 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { getDomain } from 'tldts';
 import { DATA_DIR } from './store.ts';
-import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, runOp, slugOf } from './onepass.ts';
+import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, runOp, sameVaultName, slugClash, slugOf } from './onepass.ts';
 import { type ManagerId, ITEM_ID, isManagerId, managerFor, managerOfToken } from './pwmanagers.ts';
 import { type Sealed, isMacKeyText, isSealed, keyCode } from './sealed.ts';
 import { checkSigned } from './macguardsig.ts';
@@ -457,12 +457,16 @@ export function putVault(person: string, input: { /** Taskdesk's own vaults (pws
   const account = String(input.account ?? '').trim().slice(0, 200);
   if (input.tier !== 'free' && input.tier !== 'request') throw new Error('tier must be "free" or "request" (item vaults come from the Mac).');
   const tier = input.tier as Tier;
-  const slug = input.slug !== undefined && input.manager === 'taskdesk' ? input.slug : slugOf(name);
+  const ownSlug = input.slug !== undefined && input.manager === 'taskdesk';
+  const slug = ownSlug ? input.slug! : slugOf(name);
   if (!SLUG.test(slug)) throw new Error('Bad vault name.');
   const c = cfgOf(person);
+  const had = c.vaults.find((x) => x.slug === slug);
+  // Another vault whose name gives the same slug: it would take that vault's place and its token. Taskdesk's own vaults
+  // bring their slug, which stays after a rename.
+  if (had && !ownSlug && !sameVaultName(had.name, name)) throw new Error(slugClash(had.name, name, slug));
   // Set up again by the person: no longer removed.
   if (c.removed?.[slug] !== undefined) delete c.removed[slug];
-  const had = c.vaults.find((x) => x.slug === slug);
   if (had && had.tier !== tier) throw new Error(`${had.name} is ${had.tier === 'free' ? 'free' : 'on request'} now. To change its tier, remove it first (POST /api/site-logins/remove), then set it up again.`);
   if (input.manager !== undefined && !isManagerId(input.manager)) throw new Error('Unknown password manager.');
   let manager: ManagerId = (input.manager as ManagerId | undefined) ?? 'onepassword';

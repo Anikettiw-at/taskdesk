@@ -19,6 +19,13 @@ export type ItemSecrets = { username?: string; password?: string; otp?: string }
 
 /** Taskdesk's id for a vault (file names, the sealed token's AAD): "Server Prod (Freigabe)" → server-prod-freigabe, "Privat · geschützt" → privat-geschutzt. */
 export const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'vault';
+/** Do two vault names name the same vault (letter case and outer spaces aside)? Two different names can give one slug
+ *  ("Работа" and "Личное" both give "vault", "Work" and "Work!" both give "work"): the setup refuses the second then,
+ *  instead of letting it replace the first vault and its token. */
+export const sameVaultName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** The setup's words for two different vault names that give one slug. */
+export const slugClash = (had: string, name: string, slug: string) =>
+  `"${had}" is set up already and "${name}" gets the same id from Taskdesk ("${slug}", made of the letters a–z and digits of the name), so it would replace "${had}". Rename one of them in its password manager (a latin word or a number in the name is enough), or remove "${had}" first, then run the setup again.`;
 
 const OP_BINS = ['/usr/local/bin/op', '/usr/bin/op', '/opt/homebrew/bin/op'];
 export const opBin = (): string | null => process.env.TASKDESK_OP_BIN || OP_BINS.find((b) => fs.existsSync(b)) || null;

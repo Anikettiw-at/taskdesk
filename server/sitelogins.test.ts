@@ -785,3 +785,24 @@ test('archived, deleted or handed over: the task\'s open requests close and its 
   await assert.rejects(sl.approveLogin('alice', open.id, {}, open.rev, fakeOp), /expired already/);
   assert.equal(sl.getLoginGrant(other.id)!.state, 'pending', 'another task keeps its request');
 });
+
+test('two vault names that give one slug: the second is refused and the first keeps its place and its token', async () => {
+  const { readLoginToken } = await import('./tokenstore.ts');
+  const WORK = `ops_${'W'.repeat(60)}`;
+  const HOME = `ops_${'H'.repeat(60)}`;
+  // Names without the letters a–z or digits all give the slug "vault".
+  assert.equal(sl.slugOf('Работа'), 'vault');
+  assert.equal(sl.slugOf('निजी'), 'vault');
+  sl.putVault('dora', { name: 'Работа', account: 'x', tier: 'free', token: WORK });
+  assert.throws(() => sl.putVault('dora', { name: 'Личное', account: 'x', tier: 'free', token: HOME }), /"Работа" is set up already and "Личное" gets the same id/);
+  assert.throws(() => sl.putVault('dora', { name: 'निजी', account: 'x', tier: 'request', sealed: null }), /gets the same id/, 'refused before the tier check, which would name the wrong vault');
+  assert.deepEqual(sl.vaultsOf('dora').map((v) => v.name), ['Работа']);
+  assert.equal(readLoginToken('dora', 'vault'), WORK);
+  // The same vault set up again (letter case aside) still replaces it.
+  sl.putVault('dora', { name: 'работа', account: 'x', tier: 'free', token: HOME });
+  assert.deepEqual(sl.vaultsOf('dora').map((v) => v.name), ['работа']);
+  assert.equal(readLoginToken('dora', 'vault'), HOME);
+  // Latin names too: "Work" and "Work!" are one slug, two vaults.
+  sl.putVault('dora', { name: 'Work', account: 'x', tier: 'free', token: WORK });
+  assert.throws(() => sl.putVault('dora', { name: 'Work!', account: 'x', tier: 'free', token: HOME }), /gets the same id from Taskdesk \("work"/);
+});

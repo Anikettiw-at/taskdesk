@@ -15,7 +15,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { type ItemChange, type ReleaseItem, changeLines, cleanChange, readChange, readRelease, sameItem } from './itemlogins.ts';
 import { hostMatch, siteOf } from './sitelogins.ts';
-import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, slugOf } from './onepass.ts';
+import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, sameVaultName, slugClash, slugOf } from './onepass.ts';
 import * as vs from './vaultsdk.ts';
 import { PAUSE_MS, limited, offline } from './vaulterrors.ts';
 import { trustedPhoneKey } from './macguardmac.ts';
@@ -107,6 +107,10 @@ export async function putToken(v: VaultToken): Promise<void> {
   const slug = slugOf(v.name);
   const clash = sameSlug(slug).find((x) => x.account !== v.account);
   if (clash) throw new Error(`"${clash.name}" (${clash.account}) is set up here already and has the same name as "${v.name}" (${v.account}). Taskdesk knows vaults by name: rename one of them in 1Password, then run the setup again.`);
+  // Another vault of this account whose name gives the same slug: it would take that vault's place in the list and its
+  // Keychain entry. The same vault set up again (its name, or its name in 1Password now) still replaces.
+  const other = sameSlug(slug).find((x) => x.account === v.account && !sameVaultName(x.name, v.name) && !(x.title && sameVaultName(x.title, v.name)));
+  if (other) throw new Error(slugClash(other.name, v.name, slug));
   const r = await helperCall('token-put', { name: keychainName(v), token: v.token });
   if (r.ok !== true) throw new Error(String(r.error ?? 'The Keychain refused the token.'));
   const s = loadVaults();

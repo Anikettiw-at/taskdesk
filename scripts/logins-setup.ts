@@ -53,7 +53,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { aadFor, isMacKeyText, keyCode, seal } from '../server/sealed.ts';
 import { checkSigned } from '../server/macguardsig.ts';
-import { parseCard, parseCardList, parseList, slugOf, type CardMeta, type ItemMeta } from '../server/onepass.ts';
+import { parseCard, parseCardList, parseList, sameVaultName, slugClash, slugOf, type CardMeta, type ItemMeta } from '../server/onepass.ts';
 import { type ManagerId, decodeToken, encodeToken, isManagerId, labelOf, managerFor } from '../server/pwmanagers.ts';
 
 type Want = { tier: 'free' | 'request' | 'item'; account: string; vault: string; manager: ManagerId };
@@ -188,6 +188,18 @@ function op(args: string[]): Promise<string> {
 const status = await api('GET', '/api/site-logins');
 if (!status.available) fail('This Taskdesk has no website logins (server mode only).');
 const person: string = status.person ?? '';
+// Two different vault names that give one slug ("Работа" and "Личное" both give "vault") would share one entry: stop
+// before a service account is made, not after (the server and this Mac refuse the second one too). --reindex and
+// --phone only touch vaults that are set up already.
+if (!reindex && !phoneOnly) {
+  const names = new Map<string, string>((status.vaults as { slug: string; name: string }[] | undefined)?.map((v) => [v.slug, v.name]) ?? []);
+  for (const w of wants) {
+    const slug = slugOf(w.vault);
+    const had = names.get(slug);
+    if (had !== undefined && !sameVaultName(had, w.vault)) fail(slugClash(had, w.vault, slug));
+    names.set(slug, w.vault);
+  }
+}
 let phoneKey: string | null = null;
 // On-request vaults need the iPhone key; item vaults work on this Mac alone (no iPhone at all). A paired iPhone gets
 // its copy of an item vault's token right away here, or later from this Mac by itself (companion mode, items-share).
